@@ -23,6 +23,7 @@ osck_list = {
 	"VANT-W":b'\xB2\x20\x34\x6F\x6C\xCC\x90\x35\x45\xA1\xFD\xB4\x58\xAA\xE8\x24\x8A\x4B\xF7\x78\x60\x31\xD4\xD0\xA3\x3E\xCB\x31\xBB\x23\x7F\xD0',
 	"VANT-W_telia":b'\x44\x63\xC4\xC3\x3F\xE7\x88\xB3\xCD\x2B\xD4\x08\x70\x6B\xDF\x07\x79\x9D\x48\x73\xA7\xD5\x0D\x65\xDB\x20\x5C\xF6\x5E\x34\xF8\x7E',
 	"VANT-Y":b'\x8E\x07\x11\x1F\x18\x86\x41\x94\x8E\x84\x50\x6D\xB6\x52\x70\xBD\x26\x59\x5A\xD4\x13\x27\x23\x5A\x53\x99\x8D\xB0\x68\xDC\x38\x33',
+	"VANT-Z":b'\x2B\x3B\xD4\x7A\xB3\x6A\xCA\xDC\x7E\x9C\xAB\x2B\xD3\x35\x4B\x21\x84\x1A\x58\x61\xFB\xC8\x62\xD9\xFD\xA7\x90\x29\xB7\x3A\xAA\xF7',
 	"VBNT-1":b'\xC6\x16\x69\xDB\x31\x7E\x14\xBB\x28\xF1\x80\xE8\xB2\xB2\xF7\x8E\xD4\xF6\x54\xDE\x4D\x2E\x53\x06\x9C\x87\xB5\x5C\xED\x84\x0A\x16',
 	"VBNT-F":b'\xFC\xD9\xBE\x1D\x6D\x8E\xA6\x59\x68\xE7\x7A\x89\xB8\xAF\xCA\x98\xA1\x46\x7F\xEE\xE8\x7A\x87\xBD\x27\x6C\x91\xDD\x94\xD4\x1D\x59',
 	"VBNT-H":b'\x7E\xA0\xFF\xCC\xE7\xB0\x79\xAC\x08\x79\x2A\x7C\x78\x99\xAE\xC9\x0D\x01\x3B\xA2\x57\x4A\x41\x46\x55\x02\xE6\x2B\x9E\xBD\x55\x88',
@@ -54,18 +55,13 @@ osck_list = {
 
 def decrypt( file ):
 	try:
-		datafile = open( file, "rb")
-		globalheader = datafile.read(0x144)
-		board_name = struct.unpack_from(">6s", globalheader, 0x13c)[0].decode('ascii')
-		if board_name in osck_list:
-			osck=osck_list[board_name]
-		else:
-			print("No OSCK for board: "+board_name)
-			return None
-		payloadstart = struct.unpack_from(">H", globalheader, 0x2A)[0]
-		datafile.seek(payloadstart)
-		data = datafile.read()
+		with open(file, "rb") as datafile:
+			globalheader = datafile.read(0x144)
+			payloadstart = struct.unpack_from(">H", globalheader, 0x2A)[0]
+			datafile.seek(payloadstart)
+			data = datafile.read()
 
+		encrypted = False
 		while True:
 			payloadtype = data[0]
 			if payloadtype == 0xB0: # plaintext
@@ -76,6 +72,12 @@ def decrypt( file ):
 			elif payloadtype == 0xB4: # zip
 				data = zlib.decompress(data[1+4+1+4:])
 			elif payloadtype == 0xB7: # aes256
+				board_name = struct.unpack_from(">6s", globalheader, 0x13c)[0].decode("ascii")
+				osck = osck_list.get(board_name)
+				if osck is None:
+					print("No OSCK for board: "+board_name)
+					return None
+				encrypted = True
 				data = data[1+4+1+4:]
 				iv = data[:16]
 				keydata = data[16:64]
@@ -89,15 +91,17 @@ def decrypt( file ):
 				decryptor = cipher.decryptor()
 				data = decryptor.update(data[80:]) + decryptor.finalize()
 				data = data[:-data[-1]]
+			else:
+				raise ValueError("Unsupported RBI payload type: 0x%02X" % payloadtype)
 
-		output_name = file[:(file.find("rbi"))]+"bin" #remove rbi extension
-		output_file = open(output_name,"w+b") #create the bin
-		output_file.write(data) #write the data
+		output_name = os.path.splitext(file)[0]+".bin"
+		with open(output_name, "wb") as output_file:
+			output_file.write(data)
 
-		print("Decrypted:",output_name)
+		print("Decrypted:" if encrypted else "Extracted without OSCK:", output_name)
 		return output_name
 	except Exception as e:
-		print("Decrypting Failed: "+str(e))
+		print("RBI extraction failed: "+str(e))
 
 
 VOL_NAME="TCHXTRACT"
@@ -236,7 +240,7 @@ for file in glob.glob("*.rbi"):
 	if remote_branches is not None and branch_name in remote_branches:
 		print("Skipping %s: branch %s already exists"%(file,branch_name))
 		continue
-	print("Decrypting %s..."%file)
+	print("Processing %s..."%file)
 	dec_filename=decrypt(file)
 	if not dec_filename:
 		continue
