@@ -1,0 +1,209 @@
+#!/bin/sh
+
+#Set Local original local network
+uci set network.lan.ifname='eth0 eth1 eth2 eth3'
+
+
+#Add the customer IP interface
+
+uci set network.customer=interface
+uci set network.customer.proto=static
+uci set network.customer.type=bridge
+uci set network.customer.ipv6='0'
+uci set network.customer.ip6hint=1
+uci set network.customer.netmask=255.255.255.0
+uci set network.customer.ipaddr=192.168.2.1
+uci set network.customer.ifname=''
+uci set network.customer.auto='0'
+uci set network.customer.force_link=0
+
+
+uci set network.nova=interface
+uci set network.nova.proto=bridge
+uci set network.nova.type=bridge
+uci set network.nova.ipv6='0'
+uci set network.nova.ip6hint=1
+uci set network.nova.ifname=''
+uci set network.nova.auto='0'
+uci set network.nova.force_link=0
+
+uci commit network
+
+#Add DHCP setting for the new interface
+
+uci add_list dhcp.@dnsmasq[0].interface=br-lan
+uci add_list dhcp.@dnsmasq[0].interface=br-customer
+
+uci set dhcp.customer_private=dhcp
+uci set dhcp.customer_private.interface=customer
+uci set dhcp.customer_private.start=2
+uci set dhcp.customer_private.leasetime=12h
+uci set dhcp.customer_private.force=1
+uci set dhcp.customer_private.dhcpv4=disabled
+uci set dhcp.customer_private.dhcpv6=disabled
+uci set dhcp.customer_private.ra=server
+uci set dhcp.customer_private.ra_management=0
+uci set dhcp.customer_private.ra_min_interval=200
+uci set dhcp.customer_private.ra_max_interval=600
+uci set dhcp.customer_private.ra_lifetime=1800
+uci set dhcp.customer_private.ra_hoplimit=64
+uci set dhcp.customer_private.ra_max_mtu=1480
+uci set dhcp.customer_private.limit=100
+uci add_list dhcp.customer_private.dhcp_option=tag:cpewan-id,vi-encap:3561,6,\""`uci get env.var.prod_number`"\"
+uci add_list dhcp.customer_private.dhcp_option=tag:cpewan-id,vi-encap:3561,5,\"`uci get env.rip.factory_id``uci get env.rip.serial`\"
+uci add_list dhcp.customer_private.dhcp_option=tag:cpewan-id,vi-encap:3561,4,\"`uci get env.var.oui`\"
+
+
+uci commit dhcp
+
+#Create firewall settings
+##Zones
+uci set firewall.customer=zone
+uci set firewall.customer.enabled='0'
+uci set firewall.customer.name=customer
+uci add_list firewall.customer.network=customer
+uci set firewall.customer.input=DROP
+uci set firewall.customer.output=ACCEPT
+uci set firewall.customer.forward=REJECT
+uci set firewall.customer.wan=0
+
+##Forwarding
+uci set firewall.customer_wan=forwarding
+uci set firewall.customer_wan.src='customer'
+uci set firewall.customer_wan.dest='wan'
+uci set firewall.customer_wan.name='customer2wan'
+uci set firewall.customer_wan.enabled='0'
+
+##Rules
+#uci set firewall.drop_lan_2_customer=rule
+#uci set firewall.drop_lan_2_customer.name=drop_lan_2_customer
+#uci set firewall.drop_lan_2_customer.src=lan
+#uci set firewall.drop_lan_2_customer.dest=customer
+#uci set firewall.drop_lan_2_customer.proto=all
+#uci set firewall.drop_lan_2_customer.target=DROP
+#
+#uci set firewall.drop_customer_2_lan=rule
+#uci set firewall.drop_customer_2_lan.name=drop_customer_2_lan
+#uci set firewall.drop_customer_2_lan.src=customer
+#uci set firewall.drop_customer_2_lan.dest=lan
+#uci set firewall.drop_customer_2_lan.proto=all
+#uci set firewall.drop_customer_2_lan.target=DROP
+
+uci set firewall.allow_customer_dhcp=rule
+uci set firewall.allow_customer_dhcp.enabled='0'
+uci set firewall.allow_customer_dhcp.name=allow_customer_dhcp
+uci set firewall.allow_customer_dhcp.src=customer
+uci set firewall.allow_customer_dhcp.family=ipv4
+uci set firewall.allow_customer_dhcp.proto=udp
+uci set firewall.allow_customer_dhcp.dest_port=67
+uci set firewall.allow_customer_dhcp.target=ACCEPT
+
+uci set firewall.allow_customer_http=rule
+uci set firewall.allow_customer_http.enabled='0'
+uci set firewall.allow_customer_http.name=allow_customer_http
+uci set firewall.allow_customer_http.src=customer
+uci set firewall.allow_customer_http.family=ipv4
+uci set firewall.allow_customer_http.proto=tcp
+uci set firewall.allow_customer_http.dest_port=80
+uci set firewall.allow_customer_http.target=ACCEPT
+
+uci set firewall.allow_customer_dns=rule
+uci set firewall.allow_customer_dns.enabled='0'
+uci set firewall.allow_customer_dns.name=allow_customer_dns
+uci set firewall.allow_customer_dns.src=customer
+uci set firewall.allow_customer_dns.family=ipv4
+uci set firewall.allow_customer_dns.proto=udp
+uci set firewall.allow_customer_dns.dest_port=53
+uci set firewall.allow_customer_dns.target=ACCEPT
+
+uci commit firewall
+
+#Qos
+
+
+#Wireless
+#CUSTOMER
+uci set wireless.wl0_1=wifi-iface
+uci set wireless.wl0_1.device=radio_2G
+uci set wireless.wl0_1.mode=ap
+uci set wireless.wl0_1.state=1
+uci set wireless.wl0_1.network=customer
+uci set wireless.wl0_1.reliable_multicast=0
+uci set wireless.wl0_1.ssid=CUSTOMER 
+
+uci set wireless.ap1=wifi-ap
+uci set wireless.ap1.iface=wl0_1
+uci set wireless.ap1.state=0
+uci set wireless.ap1.public=0
+uci set wireless.ap1.ap_isolation=1
+uci set wireless.ap1.station_history=1
+uci set wireless.ap1.max_assoc=5
+uci set wireless.ap1.pmf=disabled
+uci set wireless.ap1.pmksa_cache=1
+uci set wireless.ap1.wps_state=0
+uci set wireless.ap1.wps_w7pbc=0
+uci set wireless.ap1.wsc_state=configured
+uci set wireless.ap1.wps_ap_setup_locked=0
+uci set wireless.ap1.acl_mode=unlock
+uci set wireless.ap1.acl_registration_time=60
+uci set wireless.ap1.trace_modules=
+uci set wireless.ap1.trace_level=some
+uci set wireless.ap1.wep_key=`uci get env.var.default_key_r0_s0`
+uci set wireless.ap1.wps_ap_pin=`uci get env.var.default_wps_ap_pin_r0_s1`
+uci set wireless.ap1.security_mode=wpa-wpa2-psk
+uci set wireless.ap1.wpa_psk_key=`uci get env.var.default_key_r0_s0`
+
+
+uci set wireless.ap1_auth0=wifi-radius-server
+uci set wireless.ap1_auth0.state='0'
+uci set wireless.ap1_auth0.port='1812'
+uci set wireless.ap1_auth0.priority='3'
+uci set wireless.ap1_auth0.secret=`uci get env.var.default_key_r0_s0`
+uci set wireless.ap1_acct0=wifi-radius-server
+uci set wireless.ap1_acct0.state='0'
+uci set wireless.ap1_acct0.port='1813'
+uci set wireless.ap1_acct0.priority='3'
+
+#Nova
+uci set wireless.wl0_2=wifi-iface
+uci set wireless.wl0_2.device=radio_2G
+uci set wireless.wl0_2.mode=ap
+uci set wireless.wl0_2.state=1
+uci set wireless.wl0_2.network=nova
+uci set wireless.wl0_2.reliable_multicast=0
+uci set wireless.wl0_2.ssid=Nova  
+
+uci set wireless.ap2=wifi-ap
+uci set wireless.ap2.iface=wl0_2
+uci set wireless.ap2.state=0
+uci set wireless.ap2.public=1
+uci set wireless.ap2.ap_isolation=1
+uci set wireless.ap2.station_history=1
+uci set wireless.ap2.max_assoc=5
+uci set wireless.ap2.pmf=disabled
+uci set wireless.ap2.pmksa_cache=1
+uci set wireless.ap2.wps_state=0
+uci set wireless.ap2.wps_w7pbc=0
+uci set wireless.ap2.wsc_state=configured
+uci set wireless.ap2.wps_ap_setup_locked=0
+uci set wireless.ap2.acl_mode=unlock
+uci set wireless.ap2.acl_registration_time=60
+uci set wireless.ap2.trace_modules=
+uci set wireless.ap2.trace_level=some
+uci set wireless.ap2.wep_key=`uci get env.var.default_key_r0_s2`
+uci set wireless.ap2.wps_ap_pin=`uci get env.var.default_wps_ap_pin_r0_s2`
+uci set wireless.ap2.security_mode=none
+uci set wireless.ap2.wpa_psk_key=`uci get env.var.default_key_r0_s2`
+
+
+uci set wireless.ap2_auth0=wifi-radius-server
+uci set wireless.ap2_auth0.state='0'
+uci set wireless.ap2_auth0.port='1812'
+uci set wireless.ap2_auth0.priority='3'
+uci set wireless.ap2_auth0.secret=`uci get env.var.default_key_r0_s2`
+uci set wireless.ap2_acct0=wifi-radius-server
+uci set wireless.ap2_acct0.state='0'
+uci set wireless.ap2_acct0.port='1813'
+uci set wireless.ap2_acct0.priority='3'
+
+uci commit wireless
